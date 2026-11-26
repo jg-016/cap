@@ -12,7 +12,34 @@
                     <span class="icone-email material-symbols-outlined">mail</span>
                     <p class="nome-membro">{{ membro.nome }}</p>
                 </div>
+                {% if pode_remover_participantes and membro.usuario_id != request.user.id %}
+                    <button
+                        type="button"
+                        class="membro__acao membro__acao--permissao"
+                        data-abrir-modal="modal-permissao-participante-{{ membro.usuario_id }}"
+                        aria-label="Rebaixar administrador {{ membro.nome }} para participante comum"
+                    >
+                        Rebaixar
+                    </button>
+                {% endif %}
             </li>
+            {% if pode_remover_participantes and membro.usuario_id != request.user.id %}
+                <dialog class="modal-remover-participante modal-permissao-participante" id="modal-permissao-participante-{{ membro.usuario_id }}">
+                    <section class="modal-remover-participante__conteudo">
+                        <button type="button" class="modal-remover-participante__fechar" data-fechar-modal aria-label="Fechar">&times;</button>
+                        <h3>Rebaixar administrador?</h3>
+                        <p>Deseja alterar a permissão de <strong>{{ membro.nome }}</strong> para participante comum?</p>
+                        <form method="post" action="{% url 'alterar_permissao_participante' turma.id membro.usuario_id %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="eh_admin" value="false">
+                            <div class="modal-remover-participante__acoes">
+                                <button type="button" data-fechar-modal>Cancelar</button>
+                                <button type="submit" class="modal-remover-participante__confirmar">Rebaixar</button>
+                            </div>
+                        </form>
+                    </section>
+                </dialog>
+            {% endif %}
         {% endfor %}
 
         {% for membro in painel_membros.colegas %}
@@ -22,17 +49,42 @@
                     <p class="nome-membro">{{ membro.nome }}</p>
                 </div>
                 {% if pode_remover_participantes and membro.usuario_id != request.user.id %}
-                    <button
-                        type="button"
-                        class="membro__acao"
-                        data-abrir-modal="modal-remover-participante-{{ membro.usuario_id }}"
-                        aria-label="Remover participante {{ membro.nome }}"
-                    >
-                        Remover
-                    </button>
+                    <div class="membro__acoes">
+                        <button
+                            type="button"
+                            class="membro__acao membro__acao--permissao"
+                            data-abrir-modal="modal-permissao-participante-{{ membro.usuario_id }}"
+                            aria-label="Promover participante {{ membro.nome }} a administrador"
+                        >
+                            Promover
+                        </button>
+                        <button
+                            type="button"
+                            class="membro__acao"
+                            data-abrir-modal="modal-remover-participante-{{ membro.usuario_id }}"
+                            aria-label="Remover participante {{ membro.nome }}"
+                        >
+                            Remover
+                        </button>
+                    </div>
                 {% endif %}
             </li>
             {% if pode_remover_participantes and membro.usuario_id != request.user.id %}
+                <dialog class="modal-remover-participante modal-permissao-participante" id="modal-permissao-participante-{{ membro.usuario_id }}">
+                    <section class="modal-remover-participante__conteudo">
+                        <button type="button" class="modal-remover-participante__fechar" data-fechar-modal aria-label="Fechar">&times;</button>
+                        <h3>Promover participante?</h3>
+                        <p>Deseja alterar a permissão de <strong>{{ membro.nome }}</strong> para administrador?</p>
+                        <form method="post" action="{% url 'alterar_permissao_participante' turma.id membro.usuario_id %}">
+                            {% csrf_token %}
+                            <input type="hidden" name="eh_admin" value="true">
+                            <div class="modal-remover-participante__acoes">
+                                <button type="button" data-fechar-modal>Cancelar</button>
+                                <button type="submit" class="modal-remover-participante__confirmar">Promover</button>
+                            </div>
+                        </form>
+                    </section>
+                </dialog>
                 <dialog class="modal-remover-participante" id="modal-remover-participante-{{ membro.usuario_id }}">
                     <section class="modal-remover-participante__conteudo">
                         <button type="button" class="modal-remover-participante__fechar" data-fechar-modal aria-label="Fechar">&times;</button>

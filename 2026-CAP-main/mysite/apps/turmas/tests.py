@@ -413,6 +413,206 @@ class AtualizarTurmaTests(TestCase):
         self.assertFalse(Calendario.objects.filter(id=calendario.id).exists())
 
 
+class AlterarPermissaoParticipanteTests(TestCase):
+    def setUp(self):
+        self.admin = Usuario.objects.create_user(
+            email='admin-permissao@teste.com',
+            password='Senha@123',
+            nome_completo='Administrador da Permissão',
+        )
+        self.membro = Usuario.objects.create_user(
+            email='membro-permissao@teste.com',
+            password='Senha@123',
+            nome_completo='Membro da Permissão',
+        )
+        self.turma = Turma.objects.create(
+            nome='Turma da permissão',
+            descricao='Descrição da turma',
+        )
+        self.admin_membro = MembroDeTurma.objects.create(
+            usuario=self.admin,
+            turma=self.turma,
+            eh_admin=True,
+            numero_paleta=1,
+        )
+        self.membro_turma = MembroDeTurma.objects.create(
+            usuario=self.membro,
+            turma=self.turma,
+            eh_admin=False,
+            numero_paleta=2,
+        )
+        self.calendario = Calendario.objects.create(
+            nome='Calendário da permissão',
+            turma=self.turma,
+        )
+        MembroDeCalendario.objects.create(
+            usuario=self.admin,
+            calendario=self.calendario,
+            eh_admin=True,
+            numero_paleta=1,
+        )
+        self.membro_calendario = MembroDeCalendario.objects.create(
+            usuario=self.membro,
+            calendario=self.calendario,
+            eh_admin=False,
+            numero_paleta=2,
+        )
+
+    def url_alterar_permissao(self, usuario=None):
+        usuario = usuario or self.membro
+        return reverse(
+            'alterar_permissao_participante',
+            args=[self.turma.id, usuario.id],
+        )
+
+    def test_promove_participante_na_turma_e_no_calendario(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(),
+            {'eh_admin': 'true'},
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse('turma', args=[self.turma.id]))
+        self.membro_turma.refresh_from_db()
+        self.membro_calendario.refresh_from_db()
+        self.assertTrue(self.membro_turma.eh_admin)
+        self.assertTrue(self.membro_calendario.eh_admin)
+        self.assertContains(response, 'foi promovido a administrador')
+
+    def test_rebaixa_participante_na_turma_e_no_calendario(self):
+        outro_admin = Usuario.objects.create_user(
+            email='outro-admin-permissao@teste.com',
+            password='Senha@123',
+            nome_completo='Outro Administrador',
+        )
+        MembroDeTurma.objects.create(
+            usuario=outro_admin,
+            turma=self.turma,
+            eh_admin=True,
+            numero_paleta=3,
+        )
+        MembroDeCalendario.objects.create(
+            usuario=outro_admin,
+            calendario=self.calendario,
+            eh_admin=True,
+            numero_paleta=3,
+        )
+        self.membro_turma.eh_admin = True
+        self.membro_turma.save(update_fields=['eh_admin'])
+        self.membro_calendario.eh_admin = True
+        self.membro_calendario.save(update_fields=['eh_admin'])
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(),
+            {'eh_admin': 'false'},
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse('turma', args=[self.turma.id]))
+        self.membro_turma.refresh_from_db()
+        self.membro_calendario.refresh_from_db()
+        self.assertFalse(self.membro_turma.eh_admin)
+        self.assertFalse(self.membro_calendario.eh_admin)
+        self.assertContains(response, 'foi rebaixado a participante comum')
+
+    def test_membro_comum_nao_pode_alterar_permissao(self):
+        self.client.force_login(self.membro)
+
+        response = self.client.post(
+            self.url_alterar_permissao(self.admin),
+            {'eh_admin': 'false'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.admin_membro.refresh_from_db()
+        self.assertTrue(self.admin_membro.eh_admin)
+
+    def test_administrador_nao_pode_alterar_a_propria_permissao(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(self.admin),
+            {'eh_admin': 'false'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.admin_membro.refresh_from_db()
+        self.assertTrue(self.admin_membro.eh_admin)
+
+    def test_nao_rebaixa_o_ultimo_administrador(self):
+        self.admin_membro.eh_admin = False
+        self.admin_membro.save(update_fields=['eh_admin'])
+        self.membro_turma.eh_admin = True
+        self.membro_turma.save(update_fields=['eh_admin'])
+        self.membro_calendario.eh_admin = True
+        self.membro_calendario.save(update_fields=['eh_admin'])
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(),
+            {'eh_admin': 'false'},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.membro_turma.refresh_from_db()
+        self.membro_calendario.refresh_from_db()
+        self.assertTrue(self.membro_turma.eh_admin)
+        self.assertTrue(self.membro_calendario.eh_admin)
+
+    def test_permissao_ja_solicitada_nao_altera_dados(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(),
+            {'eh_admin': 'false'},
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse('turma', args=[self.turma.id]))
+        self.membro_turma.refresh_from_db()
+        self.membro_calendario.refresh_from_db()
+        self.assertFalse(self.membro_turma.eh_admin)
+        self.assertFalse(self.membro_calendario.eh_admin)
+        self.assertContains(response, 'nenhuma permissão foi alterada')
+
+    def test_participante_que_nao_pertence_a_turma_retorna_404(self):
+        outro = Usuario.objects.create_user(
+            email='fora-permissao@teste.com',
+            password='Senha@123',
+            nome_completo='Fora da Turma',
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.url_alterar_permissao(outro),
+            {'eh_admin': 'true'},
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_pagina_exibe_botoes_de_alteracao_para_administrador(self):
+        self.membro_turma.eh_admin = True
+        self.membro_turma.save(update_fields=['eh_admin'])
+        self.client.force_login(self.admin)
+
+        response = self.client.get(reverse('turma', args=[self.turma.id]))
+
+        self.assertContains(response, 'aria-label="Rebaixar administrador Membro da Permissão para participante comum"')
+        self.assertContains(response, 'modal-permissao-participante-')
+        self.assertContains(response, 'name="eh_admin"')
+
+    def test_pagina_nao_exibe_botoes_para_membro_comum(self):
+        self.client.force_login(self.membro)
+
+        response = self.client.get(reverse('turma', args=[self.turma.id]))
+
+        self.assertNotContains(response, 'modal-permissao-participante-')
+        self.assertNotContains(response, 'Promover')
+
+
 class RemoverParticipanteTurmaTests(TestCase):
     def setUp(self):
         self.admin = Usuario.objects.create_user(

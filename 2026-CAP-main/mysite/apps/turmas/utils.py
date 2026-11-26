@@ -55,6 +55,7 @@ def obter_dados_turma(request, turma: Turma) -> dict:
             'usuario_id': usuario.id,
             'nome': usuario.nome_completo,
             'email': usuario.email,
+            'eh_admin': membro.eh_admin,
         }
 
         if membro.eh_admin:

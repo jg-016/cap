@@ -2,6 +2,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.http import HttpResponseForbidden
 from django.shortcuts import get_object_or_404, render, redirect
 from django.views.decorators.http import require_POST
 
@@ -296,4 +297,85 @@ def remover_participante_turma(request, turma_id, usuario_id):
         ).delete()
 
     messages.success(request, f'{membro.usuario.nome_completo} foi removido da turma.')
+    return redirect('turma', turma.id)
+
+
+@login_required
+@require_POST
+def alterar_permissao_participante(request, turma_id, usuario_id):
+    turma = get_object_or_404(Turma, id=turma_id)
+
+    admin = MembroDeTurma.objects.filter(
+        usuario=request.user,
+        turma=turma,
+        eh_admin=True,
+    ).first()
+    if not admin:
+        return HttpResponseForbidden(
+            'Somente administradores podem alterar permissões nesta turma.'
+        )
+
+    if request.user.id == usuario_id:
+        return HttpResponseForbidden(
+            'Você não pode alterar sua própria permissão na turma.'
+        )
+
+    membro = get_object_or_404(
+        MembroDeTurma,
+        turma=turma,
+        usuario_id=usuario_id,
+    )
+
+    eh_admin_solicitado = request.POST.get(
+        'eh_admin',
+        request.POST.get('permissao', request.POST.get('acao')),
+    )
+    valores_promocao = ('true', 'True', '1', 'promover', 'administrador')
+    valores_rebaixamento = ('false', 'False', '0', 'rebaixar', 'comum')
+    if eh_admin_solicitado not in valores_promocao + valores_rebaixamento:
+        messages.error(request, 'Selecione uma alteração de permissão válida.')
+        return redirect('turma', turma.id)
+
+    eh_admin_solicitado = eh_admin_solicitado in valores_promocao
+
+    if membro.eh_admin == eh_admin_solicitado:
+        estado = 'administrador' if eh_admin_solicitado else 'participante comum'
+        messages.info(
+            request,
+            f'O participante já é {estado}; nenhuma permissão foi alterada.',
+        )
+        return redirect('turma', turma.id)
+
+    if membro.eh_admin and not eh_admin_solicitado:
+        quantidade_administradores = MembroDeTurma.objects.filter(
+            turma=turma,
+            eh_admin=True,
+        ).count()
+        if quantidade_administradores <= 1:
+            return HttpResponseForbidden(
+                'Não é possível rebaixar o último administrador da turma.'
+            )
+
+    with transaction.atomic():
+        membro.eh_admin = eh_admin_solicitado
+        membro.save(update_fields=['eh_admin'])
+
+        for calendario in turma.calendarios.all():
+            membro_calendario, criado = MembroDeCalendario.objects.get_or_create(
+                usuario=membro.usuario,
+                calendario=calendario,
+                defaults={
+                    'eh_admin': eh_admin_solicitado,
+                    'numero_paleta': membro.numero_paleta,
+                },
+            )
+            if not criado and membro_calendario.eh_admin != eh_admin_solicitado:
+                membro_calendario.eh_admin = eh_admin_solicitado
+                membro_calendario.save(update_fields=['eh_admin'])
+
+    acao = 'promovido a administrador' if eh_admin_solicitado else 'rebaixado a participante comum'
+    messages.success(
+        request,
+        f'{membro.usuario.nome_completo} foi {acao}.',
+    )
     return redirect('turma', turma.id)

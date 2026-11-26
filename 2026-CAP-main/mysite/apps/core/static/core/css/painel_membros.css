@@ -67,6 +67,16 @@
     border-color: color-mix(in srgb, #8a2525 20%, transparent);
 }
 
+.membro__acoes {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.membro__acao--permissao {
+    color: var(--cor-escura, #333);
+}
+
 .icone-email {
     display: inline-flex;
     align-items: center;
